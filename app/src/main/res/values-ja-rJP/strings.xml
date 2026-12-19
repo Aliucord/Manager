@@ -204,7 +204,7 @@ ADB、ワイヤレスADB、およびRootバックエンドがすべてサポー�
   <string name="iconopts_colorpicker_title">色相&amp;彩度</string>
   <string name="iconopts_colorpicker_desc">主なHSVカラ―成分。</string>
   <string name="iconopts_lightness_title">明度</string>
-  <string name="iconopts_lightness_desc">色の明度成分。</string>
+  <string name="iconopts_lightness_desc">色の明るさ成分。</string>
   <string name="iconopts_hex_title">Hexカラー</string>
   <string name="iconopts_hex_desc">RGBを手動で入力してください。透明度は無視されます！</string>
   <string name="iconopts_failed_image">画像の展開に失敗しました</string>
