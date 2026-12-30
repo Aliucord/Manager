@@ -76,46 +76,60 @@ class AlignmentStep : Step(), KoinComponent {
         }
 
         container.log("Writing entries back aligned")
-        ZipWriter(apk, /* append = */ true).use { zip ->
-            // Delete all the unaligned files from APK
-            container.log("Deleting resources.arsc")
-            if (resourcesArscBytes != null)
-                zip.deleteEntry("resources.arsc")
+        val alignedApk = apk.resolveSibling(apk.name + ".tmp")
+        val replacedDexNames = (0..<dexCount).map(::getDexName).toSet()
 
-            container.log("Deleting $dexCount dex files")
-            for (i in 0..<dexCount)
-                zip.deleteEntry(getDexName(i))
+        // Rebuild the APK into a new file instead of deleting entries in place.
+        // zip-android's deleteEntry reads the whole remainder of the archive into memory
+        // on every call, which fails with OutOfMemory on 32-bit devices.
+        ZipReader(apk).use { reader ->
+            ZipWriter(alignedApk).use { zip ->
+                for (idx in 0 until reader.entryCount) {
+                    val entry = reader.openEntry(idx) ?: continue
+                    val name = entry.name
 
-            container.log("Deleting native libraries: $nativeLibPaths")
-            for (path in nativeLibPaths)
-                zip.deleteEntry(path)
+                    if (name == "resources.arsc" && resourcesArscBytes != null)
+                        continue
+                    if (name in replacedDexNames || name.endsWith(".so"))
+                        continue
 
-            // Write all the files back aligned this time
-            if (resourcesArscBytes != null) {
-                container.log("Writing resources.arsc uncompressed aligned to 4 bytes")
-                zip.writeEntry("resources.arsc", resourcesArscBytes, ZipCompression.NONE, 4)
-            }
+                    if (entry.isDir) {
+                        zip.writeDir(name)
+                    } else {
+                        zip.writeEntry(name, entry.read())
+                    }
+                }
 
-            container.log("Writing dex files uncompressed aligned to 4 bytes")
-            for (idx in 0..<dexCount) {
-                val file = paths.patchingWorkingDir.resolve(getDexName(idx))
-                val bytes = file.readBytes()
-                zip.writeEntry(getDexName(idx), bytes, ZipCompression.NONE, 4)
-            }
+                // Write all the files back aligned this time
+                if (resourcesArscBytes != null) {
+                    container.log("Writing resources.arsc uncompressed aligned to 4 bytes")
+                    zip.writeEntry("resources.arsc", resourcesArscBytes, ZipCompression.NONE, 4)
+                }
 
-            // Write back native libraries aligned to 16KiB page boundary
-            for ((idx, path) in nativeLibPaths.withIndex()) {
-                // Ignore lib architectures that don't match this device
-                if (!path.startsWith("lib/$currentDeviceArch"))
-                    continue
+                container.log("Writing dex files uncompressed aligned to 4 bytes")
+                for (idx in 0..<dexCount) {
+                    val file = paths.patchingWorkingDir.resolve(getDexName(idx))
+                    val bytes = file.readBytes()
+                    zip.writeEntry(getDexName(idx), bytes, ZipCompression.NONE, 4)
+                }
 
-                val file = paths.patchingWorkingDir.resolve("$idx.so")
-                val bytes = file.readBytes()
+                // Write back native libraries aligned to 16KiB page boundary
+                for ((idx, path) in nativeLibPaths.withIndex()) {
+                    // Ignore lib architectures that don't match this device
+                    if (!path.startsWith("lib/$currentDeviceArch"))
+                        continue
 
-                container.log("Writing $path uncompressed aligned to 16KiB")
-                zip.writeEntry(path, bytes, ZipCompression.NONE, 16384)
+                    val file = paths.patchingWorkingDir.resolve("$idx.so")
+                    val bytes = file.readBytes()
+
+                    container.log("Writing $path uncompressed aligned to 16KiB")
+                    zip.writeEntry(path, bytes, ZipCompression.NONE, 16384)
+                }
             }
         }
+
+        if (!alignedApk.renameTo(apk))
+            throw IllegalStateException("Failed to replace APK with aligned one")
     }
 
     private fun getDexName(idx: Int) = "classes${if (idx == 0) "" else (idx + 1)}.dex"
