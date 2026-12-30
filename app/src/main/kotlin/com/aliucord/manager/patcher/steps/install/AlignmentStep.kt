@@ -96,7 +96,7 @@ class AlignmentStep : Step(), KoinComponent {
                     if (entry.isDir) {
                         zip.writeDir(name)
                     } else {
-                        zip.writeEntry(name, entry.read())
+                        zip.writeEntry(name, entry.read(), entry.compression)
                     }
                 }
 
